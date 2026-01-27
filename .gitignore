@@ -2,3 +2,7 @@
 /.env
 /social_credit.db-shm
 /social_credit.db-wal
+__pycache__/main.cpython-313.pyc
+cogs/__pycache__/afk_mover.cpython-313.pyc
+cogs/__pycache__/hr_report.cpython-313.pyc
+cogs/__pycache__/social_credit.cpython-313.pyc
