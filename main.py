@@ -17,9 +17,18 @@ async def load_cogs():
     try:
         await bot.load_extension('cogs.social_credit')
         await bot.load_extension('cogs.afk_mover')
+        await bot.load_extension('cogs.hr_report')
     except Exception as e:
         print(f"Failed to load cogs: {e}")
         raise
+
+async def setup_hook():
+    await load_cogs()
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} app commands.")
+    except Exception as e:
+        print(f"Failed to sync app commands: {e}")
 
 @bot.event
 async def on_ready():
@@ -34,7 +43,7 @@ def run_bot():
     if len(token) < 59:  # Typical Discord bot token length is ~59-72 chars
         raise ValueError("DISCORD_BOT_TOKEN appears invalid (too short)")
     
-    bot.setup_hook = load_cogs
+    bot.setup_hook = setup_hook
     
     try:
         bot.run(token)
