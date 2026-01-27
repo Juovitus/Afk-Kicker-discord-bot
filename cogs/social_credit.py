@@ -1,15 +1,17 @@
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 import sqlite3
 from datetime import datetime
 import asyncio
 import os
 from dotenv import load_dotenv
+from typing import Optional
 
 load_dotenv()
 
-APPROVE_EMOJI = '✅'
-DENY_EMOJI = '❌'
+APPROVE_EMOJI = "\N{WHITE HEAVY CHECK MARK}"
+DENY_EMOJI = "\N{CROSS MARK}"
 
 class SocialCreditCog(commands.Cog):
     def __init__(self, bot):
@@ -126,61 +128,68 @@ class SocialCreditCog(commands.Cog):
         return getattr(u, "display_name", None) or getattr(u, "name", None) or f"<@{uid}>"
 
     # ---------------- Commands ----------------
-    @commands.command(name="credit")
-    async def credit(self, ctx, member: discord.Member, amount: int, *, reason: str):
-        try:
-            await ctx.message.delete()
-        except discord.errors.Forbidden:
-            pass
-
+    @app_commands.command(name="credit", description="Propose adding or deducting social credit for a member.")
+    @app_commands.describe(
+        member="Member to modify",
+        amount="Positive to add, negative to deduct",
+        reason="Reason for the proposal"
+    )
+    @app_commands.guild_only()
+    async def credit(self, interaction: discord.Interaction, member: discord.Member, amount: int, reason: str):
         if amount == 0:
-            return await ctx.send("Amount must be non-zero!", delete_after=10)
-        if ctx.author.id == member.id:
-            return await ctx.send("You can't modify your own score!", delete_after=10)
+            return await interaction.response.send_message("Amount must be non-zero!", ephemeral=True)
+        if interaction.user.id == member.id:
+            return await interaction.response.send_message("You can't modify your own score!", ephemeral=True)
 
         signed_amount = max(-self.MAX_AMOUNT_PER_ACTION, min(self.MAX_AMOUNT_PER_ACTION, amount))
         is_add = signed_amount > 0
 
-        if not self.can_perform_action(ctx.author.id, member.id):
-            return await ctx.send(
+        if not self.can_perform_action(interaction.user.id, member.id):
+            return await interaction.response.send_message(
                 f"You've performed this action recently, actions reset every {self.ACTION_RESET_HOURS} hours.",
-                delete_after=10
+                ephemeral=True
             )
 
-        proposal_msg = await ctx.send(
+        proposal_content = (
             f"Proposal: {'Add' if is_add else 'Deduct'} {abs(signed_amount)} social credit "
-            f"{'to' if is_add else 'from'} {member.display_name} by {ctx.author.display_name}.\n"
+            f"{'to' if is_add else 'from'} {member.display_name} by {interaction.user.display_name}.\n"
             f"**Reason:** {reason}\nNeeds {self.REQUIRED_APPROVALS} {APPROVE_EMOJI} or 1 {DENY_EMOJI} within "
             f"{self.PROPOSAL_TIMEOUT_MINUTES} minutes."
         )
-        await proposal_msg.add_reaction(APPROVE_EMOJI)
-        await proposal_msg.add_reaction(DENY_EMOJI)
+        await interaction.response.send_message(proposal_content)
+        proposal_msg = await interaction.original_response()
+        try:
+            await proposal_msg.add_reaction(APPROVE_EMOJI)
+            await proposal_msg.add_reaction(DENY_EMOJI)
+        except discord.errors.Forbidden:
+            await proposal_msg.edit(content=f"{proposal_content}\n\nI need permission to add reactions.")
 
         self.pending_approvals[proposal_msg.id] = {
-            'author_id': ctx.author.id,
+            'author_id': interaction.user.id,
             'target_id': member.id,
-            'author_name': ctx.author.display_name,
+            'author_name': interaction.user.display_name,
             'target_name': member.display_name,
             'amount': abs(signed_amount),
             'signed_amount': signed_amount,
             'reason': reason,
             'is_add': is_add,
             'approvers': set(),
-            'channel_id': ctx.channel.id,
+            'channel_id': proposal_msg.channel.id,
             'result_message_id': None
         }
 
         await self.schedule_cleanup(proposal_msg.id)
 
-    @commands.command()
-    async def score(self, ctx, member: discord.Member = None):
-        try:
-            await ctx.message.delete()
-        except discord.errors.Forbidden:
-            pass
-        member = member or ctx.author
+    @app_commands.command(name="score", description="View a member's social credit score.")
+    @app_commands.describe(member="Member to check (optional)")
+    @app_commands.guild_only()
+    async def score(self, interaction: discord.Interaction, member: Optional[discord.Member] = None):
+        member = member or interaction.user
         score = self.get_score(member.id)
-        await ctx.send(f"{member.display_name}'s social credit score: {score}", delete_after=30)
+        await interaction.response.send_message(
+            f"{member.display_name}'s social credit score: {score}",
+            ephemeral=True
+        )
 
     # ---------------- Reaction Listener ----------------
     @commands.Cog.listener()
@@ -201,7 +210,7 @@ class SocialCreditCog(commands.Cog):
                 self.update_score(details['target_id'], details['signed_amount'])
                 self.record_action(details['author_id'], details['target_id'])
                 await reaction.message.channel.send(
-                    f"✅ Approved by {len(details['approvers'])}: {', '.join(approvers_names)}\n"
+                    f"{APPROVE_EMOJI} Approved by {len(details['approvers'])}: {', '.join(approvers_names)}\n"
                     f"{'Added' if details['is_add'] else 'Deducted'} {details['amount']} social credit "
                     f"{'to' if details['is_add'] else 'from'} {details['target_name']}.\n"
                     f"**Reason:** {details['reason']}\nNew score: {self.get_score(details['target_id'])}",
@@ -217,7 +226,7 @@ class SocialCreditCog(commands.Cog):
                 )
         else:
             await reaction.message.channel.send(
-                f"❌ Denied by {await self.get_display_name(user.id)}! No change made.\n"
+                f"{DENY_EMOJI} Denied by {await self.get_display_name(user.id)}! No change made.\n"
                 f"**Reason:** {details['reason']}",
                 delete_after=30
             )
@@ -225,3 +234,6 @@ class SocialCreditCog(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(SocialCreditCog(bot))
+
+
+
