@@ -239,3 +239,6 @@ class SocialCreditCog(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(SocialCreditCog(bot))
+
+
+
