@@ -93,6 +93,10 @@ class HRReportView(discord.ui.View):
         )
         self.add_item(SubmitHRButton())
 
+    def disable_all_items(self):
+        for item in self.children:
+            item.disabled = True
+
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.requester_id:
             await interaction.response.send_message(
@@ -217,13 +221,13 @@ class HRReportView(discord.ui.View):
             await channel.send(embed=embed)
         except discord.Forbidden:
             await interaction.followup.send(
-                "I don't have permission to send messages to the HR staff channel.",
+                "I don't have permission to send messages to the HR staff target.",
                 ephemeral=True
             )
             return
         except discord.HTTPException:
             await interaction.followup.send(
-                "Failed to send the HR report to the staff channel.",
+                "Failed to send the HR report to the staff target.",
                 ephemeral=True
             )
             return

@@ -10,8 +10,9 @@ from typing import Optional
 
 load_dotenv()
 
-APPROVE_EMOJI = "\N{WHITE HEAVY CHECK MARK}"
-DENY_EMOJI = "\N{CROSS MARK}"
+APPROVE_EMOJI = "\\N{WHITE HEAVY CHECK MARK}"
+DENY_EMOJI = "\\N{CROSS MARK}"
+
 
 class SocialCreditCog(commands.Cog):
     def __init__(self, bot):
@@ -119,8 +120,11 @@ class SocialCreditCog(commands.Cog):
             f"by {details['author_name']}.\n**Reason:** {details['reason']}"
         )
         if remaining is not None:
-            base += f"\n\nApproved by ({len(details['approvers'])}): {approvers}\nNeeds {remaining} more {APPROVE_EMOJI} " \
-                    f"or 1 {DENY_EMOJI} to deny within {self.PROPOSAL_TIMEOUT_MINUTES} minutes."
+            base += (
+                f"\n\nApproved by ({len(details['approvers'])}): {approvers}\n"
+                f"Needs {remaining} more {APPROVE_EMOJI} or 1 {DENY_EMOJI} "
+                f"to deny within {self.PROPOSAL_TIMEOUT_MINUTES} minutes."
+            )
         return base
 
     async def get_display_name(self, uid):
@@ -231,6 +235,7 @@ class SocialCreditCog(commands.Cog):
                 delete_after=30
             )
             await self.cleanup_proposal(msg_id)
+
 
 async def setup(bot):
     await bot.add_cog(SocialCreditCog(bot))
