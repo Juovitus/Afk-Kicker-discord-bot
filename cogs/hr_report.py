@@ -2,6 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 import os
+import sqlite3
+from datetime import datetime
 from dotenv import load_dotenv
 from typing import List, Optional, Tuple
 
@@ -17,6 +19,33 @@ def _parse_channel_id(raw: Optional[str]) -> Optional[int]:
 
 HR_STAFF_CHANNEL_ID = _parse_channel_id(os.getenv("HR_STAFF_CHANNEL_ID"))
 HR_STAFF_USER_ID = _parse_channel_id(os.getenv("HR_STAFF_USER_ID"))
+DB_PATH = os.getenv("HR_DB_PATH", "social_credit.db")
+
+
+def _init_hr_db():
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS hr_report_counts (
+                offending_user_id INTEGER PRIMARY KEY,
+                report_count INTEGER DEFAULT 0,
+                last_reported TIMESTAMP
+            )"""
+        )
+        conn.commit()
+
+
+def _increment_report_count(offending_user_id: int):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """INSERT INTO hr_report_counts (offending_user_id, report_count, last_reported)
+               VALUES (?, 1, ?)
+               ON CONFLICT(offending_user_id)
+               DO UPDATE SET report_count = report_count + 1, last_reported = excluded.last_reported
+            """,
+            (offending_user_id, datetime.utcnow()),
+        )
+        conn.commit()
 
 
 class RatingSelect(discord.ui.Select):
@@ -69,10 +98,17 @@ class SubmitHRButton(discord.ui.Button):
 
 
 class HRReportView(discord.ui.View):
-    def __init__(self, requester_id: int, report_data: dict, timeout: int = 600):
+    def __init__(
+        self,
+        requester_id: int,
+        report_data: dict,
+        offending_member: discord.Member,
+        timeout: int = 600,
+    ):
         super().__init__(timeout=timeout)
         self.requester_id = requester_id
         self.report_data = report_data
+        self.offending_member: Optional[discord.Member] = offending_member
         self.useful_rating: Optional[str] = None
         self.recommend_rating: Optional[str] = None
         self.continue_using: Optional[str] = None
@@ -140,7 +176,10 @@ class HRReportView(discord.ui.View):
         embed.add_field(name="Guild", value=f"{guild_name} (ID: {guild_id})", inline=False)
         embed.add_field(
             name="Offending User",
-            value=self._normalized_field(report.get("offending_user")),
+            value=(
+                f"{self.offending_member.mention} (ID: {self.offending_member.id})"
+                if self.offending_member else "Not selected"
+            ),
             inline=False
         )
         embed.add_field(
@@ -232,18 +271,16 @@ class HRReportView(discord.ui.View):
             )
             return
 
+        if self.offending_member:
+            _increment_report_count(self.offending_member.id)
+
         await interaction.followup.send("HR report submitted successfully.", ephemeral=True)
 
 
 class HRReportModal(discord.ui.Modal):
-    def __init__(self):
+    def __init__(self, offending_member: discord.Member):
         super().__init__(title="HR Report")
-        self.offending_user = discord.ui.TextInput(
-            label="Who is the offending user?",
-            style=discord.TextStyle.short,
-            required=True,
-            max_length=100
-        )
+        self.offending_member = offending_member
         self.offense_description = discord.ui.TextInput(
             label="Describe the offense",
             style=discord.TextStyle.paragraph,
@@ -262,19 +299,21 @@ class HRReportModal(discord.ui.Modal):
             required=False,
             max_length=1000
         )
-        self.add_item(self.offending_user)
         self.add_item(self.offense_description)
         self.add_item(self.recommended_action)
         self.add_item(self.suggestions)
 
     async def on_submit(self, interaction: discord.Interaction):
         report_data = {
-            "offending_user": self.offending_user.value,
             "offense_description": self.offense_description.value,
             "recommended_action": self.recommended_action.value,
             "suggestions": self.suggestions.value,
         }
-        view = HRReportView(requester_id=interaction.user.id, report_data=report_data)
+        view = HRReportView(
+            requester_id=interaction.user.id,
+            report_data=report_data,
+            offending_member=self.offending_member,
+        )
         await interaction.response.send_message(
             "Please complete the ratings below and submit your report.",
             ephemeral=True,
@@ -289,11 +328,13 @@ class HRReportModal(discord.ui.Modal):
 class HRReportCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        _init_hr_db()
 
     @app_commands.command(name="hr", description="Submit a private HR report.")
+    @app_commands.describe(offending_user="Member to report")
     @app_commands.guild_only()
-    async def hr(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(HRReportModal())
+    async def hr(self, interaction: discord.Interaction, offending_user: discord.Member):
+        await interaction.response.send_modal(HRReportModal(offending_user))
 
 
 async def setup(bot: commands.Bot):

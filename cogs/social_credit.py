@@ -18,6 +18,7 @@ class SocialCreditCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.db_path = 'social_credit.db'
+        self.hr_db_path = os.getenv('HR_DB_PATH', self.db_path)
 
         # Config from env
         self.MIN_SCORE = int(os.getenv('MIN_SCORE', -100))
@@ -89,6 +90,21 @@ class SocialCreditCog(commands.Cog):
             'INSERT OR REPLACE INTO scores (user_id, score) VALUES (?, ?)',
             (user_id, new_score)
         )
+
+    def get_hr_report_count(self, user_id):
+        with sqlite3.connect(self.hr_db_path) as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS hr_report_counts (
+                    offending_user_id INTEGER PRIMARY KEY,
+                    report_count INTEGER DEFAULT 0,
+                    last_reported TIMESTAMP
+                )"""
+            )
+            row = conn.execute(
+                'SELECT report_count FROM hr_report_counts WHERE offending_user_id = ?',
+                (user_id,)
+            ).fetchone()
+            return row[0] if row else 0
 
     # ---------------- Helpers ----------------
     async def cleanup_proposal(self, message_id):
@@ -190,8 +206,10 @@ class SocialCreditCog(commands.Cog):
     async def score(self, interaction: discord.Interaction, member: Optional[discord.Member] = None):
         member = member or interaction.user
         score = self.get_score(member.id)
+        hr_reports = self.get_hr_report_count(member.id)
         await interaction.response.send_message(
-            f"{member.display_name}'s social credit score: {score}",
+            f"{member.display_name}'s social credit score: {score}\n"
+            f"Times reported to HR: {hr_reports}",
             ephemeral=True
         )
 
