@@ -10,8 +10,8 @@ from typing import Optional
 
 load_dotenv()
 
-APPROVE_EMOJI = "\\N{WHITE HEAVY CHECK MARK}"
-DENY_EMOJI = "\\N{CROSS MARK}"
+APPROVE_EMOJI = "\N{WHITE HEAVY CHECK MARK}"
+DENY_EMOJI = "\N{CROSS MARK}"
 
 
 class SocialCreditCog(commands.Cog):
@@ -92,19 +92,23 @@ class SocialCreditCog(commands.Cog):
         )
 
     def get_hr_report_count(self, user_id):
-        with sqlite3.connect(self.hr_db_path) as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS hr_report_counts (
-                    offending_user_id INTEGER PRIMARY KEY,
-                    report_count INTEGER DEFAULT 0,
-                    last_reported TIMESTAMP
-                )"""
-            )
-            row = conn.execute(
-                'SELECT report_count FROM hr_report_counts WHERE offending_user_id = ?',
-                (user_id,)
-            ).fetchone()
-            return row[0] if row else 0
+        try:
+            with sqlite3.connect(self.hr_db_path) as conn:
+                conn.execute(
+                    """CREATE TABLE IF NOT EXISTS hr_report_counts (
+                        offending_user_id INTEGER PRIMARY KEY,
+                        report_count INTEGER DEFAULT 0,
+                        last_reported TIMESTAMP
+                    )"""
+                )
+                row = conn.execute(
+                    'SELECT report_count FROM hr_report_counts WHERE offending_user_id = ?',
+                    (user_id,)
+                ).fetchone()
+                return row[0] if row else 0
+        except sqlite3.Error as exc:
+            print(f"HR report count lookup failed: {exc}")
+            return 0
 
     # ---------------- Helpers ----------------
     async def cleanup_proposal(self, message_id):
